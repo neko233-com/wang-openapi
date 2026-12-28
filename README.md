@@ -26,10 +26,7 @@ fn main() {
 Validation checks required info, methods, duplicate operations and operation IDs,
 template shapes, template parameters, supported parameter locations and schema
 types, required response descriptions and response status keys. Output uses the
-pinned wang-json library and preserves declaration order. Scope is primitive
-schemas, explicit operations, and JSON response content. No request bodies,
-components, security schemes, schema inference, router adaptation, or general
-OpenAPI validator is claimed. Use complete external validation for production.
+pinned wang-json library and preserves declaration order. Scope is primitive and flat object JSON schemas, explicit operations, JSON request/response content, bearer/API-key authorization metadata. No general schema composition, router adaptation or full OpenAPI validator is claimed. Use complete external validation for production.
 
 ## Local development
 
@@ -43,3 +40,29 @@ wang run tools/GenerateDocs.wang > docs/API.html
 Wang 1.0.9 on macOS arm64: five focused VM tests and five native tests passed.
 The current compiler does not require the forthcoming const migration; mutable
 descriptors and local variables use var. No GitHub Actions required.
+
+## Request body and authorization metadata
+
+Use `NewJsonRequestBody(required, schemaType)` and add it to
+`Operation.RequestBodies` (at most one). Attach flat typed object properties
+through `NewSchemaProperty(name, schemaType, required)` and `Properties`.
+Object responses created by `NewResponse` also accept flat `Properties`.
+Request bodies on GET, HEAD and TRACE are outside this generator's subset.
+
+Declare bearer schemes via `NewBearerSecurity`, or API key schemes via
+`NewApiKeySecurity` (header/query/cookie); add to `Document.SecuritySchemes`.
+For an operation, add `NewSecurityRequirement()` alternatives to
+`Operation.Security`, populated through `Names`. Names in one alternative
+are AND; alternatives are OR. An empty alternative explicitly documents
+anonymous access. Unknown or duplicate scheme names are rejected.
+
+`Operation.RequiredRoles` emits the vendor extension `x-required-roles`.
+Roles require a non-anonymous security alternative; this metadata never
+verifies tokens, secrets or roles at runtime. Consumers must implement their
+own authentication and authorization middleware.
+
+Wang 1.0.9 macOS arm64 focused VM/native: 9/9 each.
+The generator's own strict path-parser borrow-write diagnostic is resolved;
+`wang check` still reports six pre-existing ownership diagnostics in the
+pinned wang-json v0.1.0 dependency. No strict all-dependency acceptance or
+production authorization enforcement is claimed.

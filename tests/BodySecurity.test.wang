@@ -1,0 +1,104 @@
+import "../src/Lib.wang" as oa;
+import wjson;
+
+@Test
+fn GeneratesGameApiRequestBodyAndAuthorizationMetadata() {
+    var doc = oa.NewDocument("Game API", "1");
+    doc.SecuritySchemes.Push(oa.NewBearerSecurity("PlayerToken", "JWT", "Player access token"));
+    doc.SecuritySchemes.Push(oa.NewApiKeySecurity("GatewayKey", "header", "X-Game-Key", ""));
+    var op = oa.NewOperation("/players", "POST", "CreatePlayer", "");
+    var body = oa.NewJsonRequestBody(true, "object");
+    body.Properties.Push(oa.NewSchemaProperty("name", "string", true));
+    body.Properties.Push(oa.NewSchemaProperty("level", "integer", false));
+    op.RequestBodies.Push(body);
+    var requirement = oa.NewSecurityRequirement();
+    requirement.Names.Push("PlayerToken");
+    requirement.Names.Push("GatewayKey");
+    op.Security.Push(requirement);
+    var alternative = oa.NewSecurityRequirement();
+    alternative.Names.Push("PlayerToken");
+    op.Security.Push(alternative);
+    op.RequiredRoles.Push("Player");
+    var response = oa.NewResponse("201", "Created", "object");
+    response.Properties.Push(oa.NewSchemaProperty("id", "integer", true));
+    op.Responses.Push(response);
+    doc.Operations.Push(op);
+    var result = oa.Generate(doc);
+    Assert(result.Ok);
+    var root = wjson.Parse(result.Json).Root;
+    var schemas = wjson.Get(wjson.Get(root, "components"), "securitySchemes");
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(schemas, "PlayerToken"), "scheme")), "bearer");
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(schemas, "GatewayKey"), "in")), "header");
+    var operation = wjson.Get(wjson.Get(wjson.Get(root, "paths"), "/players"), "post");
+    var request = wjson.Get(operation, "requestBody");
+    Assert(wjson.AsBool(wjson.Get(request, "required")));
+    var schema = wjson.Get(wjson.Get(wjson.Get(request, "content"), "application/json"), "schema");
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(wjson.Get(schema, "properties"), "level"), "type")), "integer");
+    AssertEq(wjson.Len(wjson.Get(schema, "required")), 1);
+    AssertEq(wjson.AsString(wjson.At(wjson.Get(schema, "required"), 0)), "name");
+    var auth = wjson.At(wjson.Get(operation, "security"), 0);
+    Assert(wjson.HasKey(auth, "PlayerToken"));
+    Assert(wjson.HasKey(auth, "GatewayKey"));
+    AssertEq(wjson.KindOf(wjson.Get(auth, "PlayerToken")), "array");
+    AssertEq(wjson.Len(wjson.Get(auth, "PlayerToken")), 0);
+    AssertEq(wjson.Len(wjson.Get(operation, "security")), 2);
+    AssertEq(wjson.AsString(wjson.At(wjson.Get(operation, "x-required-roles"), 0)), "Player");
+    var returned = wjson.Get(wjson.Get(wjson.Get(wjson.Get(wjson.Get(operation, "responses"), "201"), "content"), "application/json"), "schema");
+    AssertEq(wjson.AsString(wjson.At(wjson.Get(returned, "required"), 0)), "id");
+    AssertEq(oa.Generate(doc).Json, result.Json);
+}
+
+@Test
+fn RejectsMissingSecuritySchemeDuplicatePropertiesAndBody() {
+    var doc = oa.NewDocument("API", "1");
+    var op = oa.NewOperation("/test", "POST", "Create", "");
+    op.Responses.Push(oa.NewResponse("200", "OK", ""));
+    doc.Operations.Push(op);
+    var security = oa.NewSecurityRequirement();
+    security.Names.Push("Missing");
+    op.Security.Push(security);
+    AssertEq(oa.Generate(doc).Error, "unknown_security_scheme");
+    op.Security.Pop();
+    var body = oa.NewJsonRequestBody(true, "object");
+    body.Properties.Push(oa.NewSchemaProperty("name", "string", true));
+    body.Properties.Push(oa.NewSchemaProperty("name", "integer", false));
+    op.RequestBodies.Push(body);
+    AssertEq(oa.Generate(doc).Error, "invalid_request_schema");
+    body.Properties.Pop();
+    op.RequestBodies.Push(body);
+    AssertEq(oa.Generate(doc).Error, "duplicate_request_body");
+}
+
+@Test
+fn RejectsInvalidSecurityDefinitionAndRequirement() {
+    var doc = oa.NewDocument("API", "1");
+    doc.SecuritySchemes.Push(oa.NewApiKeySecurity("BadKey", "path", "name", ""));
+    AssertEq(oa.Generate(doc).Error, "invalid_security_scheme");
+    doc.SecuritySchemes.Pop();
+    doc.SecuritySchemes.Push(oa.NewBearerSecurity("Auth", "", ""));
+    var op = oa.NewOperation("/test", "GET", "Read", "");
+    op.Responses.Push(oa.NewResponse("200", "OK", ""));
+    doc.Operations.Push(op);
+    var security = oa.NewSecurityRequirement();
+    security.Names.Push("Auth");
+    security.Names.Push("Auth");
+    op.Security.Push(security);
+    AssertEq(oa.Generate(doc).Error, "duplicate_security_requirement");
+}
+
+@Test
+fn RoleMetadataRequiresNonAnonymousSecurityAlternative() {
+    var doc = oa.NewDocument("API", "1");
+    doc.SecuritySchemes.Push(oa.NewBearerSecurity("Auth", "", ""));
+    var op = oa.NewOperation("/admin", "GET", "Read", "");
+    op.Responses.Push(oa.NewResponse("200", "OK", ""));
+    doc.Operations.Push(op);
+    op.RequiredRoles.Push("Admin");
+    AssertEq(oa.Generate(doc).Error, "invalid_role_metadata");
+    op.Security.Push(oa.NewSecurityRequirement());
+    AssertEq(oa.Generate(doc).Error, "anonymous_role_requirement");
+    op.Security.Get(0).Names.Push("Auth");
+    Assert(oa.Generate(doc).Ok);
+    op.RequiredRoles.Push("Admin");
+    AssertEq(oa.Generate(doc).Error, "invalid_role_metadata");
+}
