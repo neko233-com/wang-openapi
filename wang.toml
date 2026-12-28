@@ -1,0 +1,9 @@
+[package]
+name = "wang-openapi"
+version = "0.1.0"
+entry = "src/Lib.wang"
+description = "Deterministic OpenAPI 3.1 document generation for Wang"
+authors = ["Neko"]
+
+[dependencies]
+wjson = { git = "https://github.com/neko233-com/wang-json", tag = "v0.1.0" }

@@ -1,0 +1,81 @@
+import "../src/Lib.wang" as oa;
+import wjson;
+
+@Version("1")
+@Test
+fn GeneratesValidDocument() {
+    var api = oa.NewDocument("Game API", "1.0");
+    var route = oa.NewOperation(r"/players/{playerId}", "GET", "GetPlayer", "Find a player");
+    route.Parameters.Push(oa.NewParameter("playerId", "path", true, "integer"));
+    route.Responses.Push(oa.NewResponse("200", "Player found", "object"));
+    api.Operations.Push(route);
+    var result = oa.Generate(api);
+    Assert(result.Ok);
+    var parsed = wjson.Parse(result.Json);
+    Assert(parsed.Ok);
+    AssertEq(wjson.AsString(wjson.Get(parsed.Root, "openapi")), "3.1.0");
+    var op = wjson.Get(wjson.Get(wjson.Get(parsed.Root, "paths"), r"/players/{playerId}"), "get");
+    AssertEq(wjson.AsString(wjson.Get(op, "operationId")), "GetPlayer");
+    AssertEq(wjson.AsBool(wjson.Get(wjson.At(wjson.Get(op, "parameters"), 0), "required")), true);
+    Assert(wjson.HasKey(wjson.Get(op, "responses"), "200"));
+    AssertEq(oa.Generate(api).Json, result.Json);
+}
+@Test
+fn RejectsDuplicateMethodsAndTemplateShapes() {
+    var api = oa.NewDocument("API", "1");
+    var a = oa.NewOperation(r"/a/{id}", "GET", "Read", "");
+    a.Parameters.Push(oa.NewParameter("id", "path", true, "string"));
+    a.Responses.Push(oa.NewResponse("200", "OK", ""));
+    api.Operations.Push(a);
+    api.Operations.Push(a);
+    AssertEq(oa.Generate(api).Error, "duplicate_operation");
+    api.Operations.Pop();
+    var b = oa.NewOperation(r"/a/{key}", "POST", "Write", "");
+    b.Parameters.Push(oa.NewParameter("key", "path", true, "string"));
+    b.Responses.Push(oa.NewResponse("201", "Created", ""));
+    api.Operations.Push(b);
+    AssertEq(oa.Generate(api).Error, "duplicate_template_shape");
+}
+@Test
+fn RejectsInvalidTemplatesAndDescriptors() {
+    var api = oa.NewDocument("API", "1");
+    var route = oa.NewOperation(r"/a/{id", "GET", "Read", "");
+    route.Responses.Push(oa.NewResponse("200", "OK", ""));
+    api.Operations.Push(route);
+    AssertEq(oa.Generate(api).Error, "invalid_path_template");
+    route.Path = r"/a/{id}";
+    AssertEq(oa.Generate(api).Error, "missing_path_parameter");
+    route.Parameters.Push(oa.NewParameter("id", "path", false, "string"));
+    AssertEq(oa.Generate(api).Error, "invalid_path_parameter");
+}
+@Test
+fn SupportsMultipleMethodsAndEscapesText() {
+    var doc = oa.NewDocument("Game \"API\"", "1");
+    var read = oa.NewOperation("/status", "GET", "Read", "Line\nTwo");
+    read.Responses.Push(oa.NewResponse("200", "OK", "boolean"));
+    var update = oa.NewOperation("/status", "PUT", "Update", "");
+    update.Parameters.Push(oa.NewParameter("dryRun", "query", false, "boolean"));
+    update.Responses.Push(oa.NewResponse("204", "No content", ""));
+    doc.Operations.Push(read);
+    doc.Operations.Push(update);
+    var result = oa.Generate(doc);
+    Assert(result.Ok);
+    var parsed = wjson.Parse(result.Json);
+    Assert(parsed.Ok);
+    var path = wjson.Get(wjson.Get(parsed.Root, "paths"), "/status");
+    Assert(wjson.HasKey(path, "put"));
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(path, "get"), "summary")), "Line\nTwo");
+}
+@Test
+fn RejectsInvalidAndDuplicateResponses() {
+    var doc = oa.NewDocument("API", "1");
+    var op = oa.NewOperation("/status", "GET", "Read", "");
+    doc.Operations.Push(op);
+    AssertEq(oa.Generate(doc).Error, "missing_responses");
+    op.Responses.Push(oa.NewResponse("600", "Bad", ""));
+    AssertEq(oa.Generate(doc).Error, "invalid_response");
+    op.Responses.Pop();
+    op.Responses.Push(oa.NewResponse("200", "OK", ""));
+    op.Responses.Push(oa.NewResponse("200", "OK again", ""));
+    AssertEq(oa.Generate(doc).Error, "duplicate_response");
+}

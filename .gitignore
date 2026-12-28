@@ -1,0 +1,5 @@
+/target/
+/build/
+/dist/
+/.wang-tmp/
+.DS_Store

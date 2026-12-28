@@ -1,0 +1,200 @@
+// Scope: deterministic OpenAPI 3.1 document generation, with explicit
+// operation descriptors. No server, routing side effects or schema inference.
+import wjson;
+
+pub class Parameter {
+    Name: string;
+    Location: string;
+    Required: bool;
+    SchemaType: string;
+}
+pub class Response {
+    Status: string;
+    Description: string;
+    SchemaType: string;
+}
+pub class Operation {
+    Path: string;
+    Method: string;
+    OperationId: string;
+    Summary: string;
+    Parameters: List<Parameter>;
+    Responses: List<Response>;
+}
+pub class Document {
+    Title: string;
+    Version: string;
+    Operations: List<Operation>;
+}
+pub class GenerationResult {
+    Ok: bool;
+    Error: string;
+    Json: string;
+}
+
+pub fn NewParameter(name: string, location: string, required: bool, schemaType: string) -> Parameter {
+    return new Parameter { Name: name, Location: location, Required: required, SchemaType: schemaType };
+}
+pub fn NewResponse(status: string, description: string, schemaType: string) -> Response {
+    return new Response { Status: status, Description: description, SchemaType: schemaType };
+}
+pub fn NewOperation(path: string, method: string, operationId: string, summary: string) -> Operation {
+    return new Operation { Path: path, Method: method, OperationId: operationId, Summary: summary, Parameters: List.New(), Responses: List.New() };
+}
+pub fn NewDocument(title: string, version: string) -> Document {
+    return new Document { Title: title, Version: version, Operations: List.New() };
+}
+fn Fail(error: string) -> GenerationResult {
+    return new GenerationResult { Ok: false, Error: error, Json: "" };
+}
+fn MethodKey(method: string) -> string {
+    if (method == "GET" || method == "get") { return "get"; }
+    if (method == "POST" || method == "post") { return "post"; }
+    if (method == "PUT" || method == "put") { return "put"; }
+    if (method == "PATCH" || method == "patch") { return "patch"; }
+    if (method == "DELETE" || method == "delete") { return "delete"; }
+    if (method == "HEAD" || method == "head") { return "head"; }
+    if (method == "OPTIONS" || method == "options") { return "options"; }
+    if (method == "TRACE" || method == "trace") { return "trace"; }
+    return "";
+}
+fn ValidSchema(schema: string) -> bool {
+    return schema == "string" || schema == "integer" || schema == "number" || schema == "boolean" || schema == "object" || schema == "array" || schema == "null";
+}
+fn Schema(schemaType: string) -> wjson.JValue {
+    var node = wjson.NewObject();
+    wjson.Set(node, "type", wjson.StringVal(schemaType));
+    return node;
+}
+fn ValidStatus(status: string) -> bool {
+    if (status == "default") { return true; }
+    if (status.Len() != 3 || !"12345".Contains(status.Substr(0, 1))) { return false; }
+    if (status.Substr(1, 2) == "XX") { return true; }
+    return "0123456789".Contains(status.Substr(1, 1)) && "0123456789".Contains(status.Substr(2, 1));
+}
+fn ValidName(name: string) -> bool {
+    if (name == "") { return false; }
+    var i: int32 = 0;
+    while (i < name.Len()) {
+        if (!"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.".Contains(name.Substr(i, 1))) { return false; }
+        i += 1;
+    }
+    return true;
+}
+fn HasName(names: List<string>, name: string) -> bool {
+    var i: int32 = 0;
+    while (i < names.Len()) {
+        if (names.Get(i) == name) { return true; }
+        i += 1;
+    }
+    return false;
+}
+fn ParsePath(path: string, names: List<string>) -> string {
+    if (!path.StartsWith("/") || path.Len() > 4096) { return ""; }
+    var i: int32 = 0;
+    var shape = "";
+    while (i < path.Len()) {
+        var c = path.Substr(i, 1);
+        if (c == r"{") {
+            i += 1;
+            var start = i;
+            while (i < path.Len() && path.Substr(i, 1) != r"}") { i += 1; }
+            if (i == path.Len()) { return ""; }
+            var name = path.Substr(start, i - start);
+            if (!ValidName(name) || HasName(names, name)) { return ""; }
+            names.Push(name);
+            shape += r"{}";
+        } else {
+            if (!"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:@%/".Contains(c)) { return ""; }
+            if (c == "%") {
+                if (i + 2 >= path.Len()) { return ""; }
+                if (!"0123456789ABCDEFabcdef".Contains(path.Substr(i + 1, 1)) || !"0123456789ABCDEFabcdef".Contains(path.Substr(i + 2, 1))) { return ""; }
+            }
+            shape += c;
+        }
+        i += 1;
+    }
+    return shape;
+}
+pub fn Generate(doc: Document) -> GenerationResult {
+    if (doc.Title == "" || doc.Version == "") { return Fail("missing_info"); }
+    if (doc.Operations.Len() > 4096) { return Fail("operation_limit"); }
+    var info = wjson.NewObject();
+    wjson.Set(info, "title", wjson.StringVal(doc.Title));
+    wjson.Set(info, "version", wjson.StringVal(doc.Version));
+    var paths = wjson.NewObject();
+    var shapes: Map<string, string> = Map.New();
+    var operationIds: Map<string, bool> = Map.New();
+    var i: int32 = 0;
+    while (i < doc.Operations.Len()) {
+        var op = doc.Operations.Get(i);
+        var names: List<string> = List.New();
+        var shape = ParsePath(op.Path, names);
+        if (shape == "") { return Fail("invalid_path_template"); }
+        if (shapes.Has(shape) && shapes.Get(shape) != op.Path) { return Fail("duplicate_template_shape"); }
+        shapes.Set(shape, op.Path);
+        var method = MethodKey(op.Method);
+        if (method == "") { return Fail("invalid_method"); }
+        var item = wjson.NewObject();
+        if (wjson.HasKey(paths, op.Path)) { item = wjson.Get(paths, op.Path); }
+        if (wjson.HasKey(item, method)) { return Fail("duplicate_operation"); }
+        if (op.OperationId == "" || operationIds.Has(op.OperationId)) { return Fail("missing_or_duplicate_operation_id"); }
+        operationIds.Set(op.OperationId, true);
+        var operation = wjson.NewObject();
+        wjson.Set(operation, "operationId", wjson.StringVal(op.OperationId));
+        if (op.Summary != "") { wjson.Set(operation, "summary", wjson.StringVal(op.Summary)); }
+        var parameters = wjson.NewArray();
+        var seen: Map<string, bool> = Map.New();
+        var pathNames: List<string> = List.New();
+        var p: int32 = 0;
+        while (p < op.Parameters.Len()) {
+            var param = op.Parameters.Get(p);
+            if (param.Name == "" || !ValidSchema(param.SchemaType)) { return Fail("invalid_parameter"); }
+            if (param.Location != "query" && param.Location != "path" && param.Location != "header" && param.Location != "cookie") { return Fail("invalid_parameter_location"); }
+            var key = param.Location + ":" + param.Name;
+            if (seen.Has(key)) { return Fail("duplicate_parameter"); }
+            seen.Set(key, true);
+            if (param.Location == "path") {
+                if (!param.Required || !HasName(names, param.Name)) { return Fail("invalid_path_parameter"); }
+                pathNames.Push(param.Name);
+            }
+            var value = wjson.NewObject();
+            wjson.Set(value, "name", wjson.StringVal(param.Name));
+            wjson.Set(value, "in", wjson.StringVal(param.Location));
+            wjson.Set(value, "required", wjson.BoolVal(param.Required));
+            wjson.Set(value, "schema", Schema(param.SchemaType));
+            wjson.Push(parameters, value);
+            p += 1;
+        }
+        if (names.Len() != pathNames.Len()) { return Fail("missing_path_parameter"); }
+        if (op.Parameters.Len() != 0) { wjson.Set(operation, "parameters", parameters); }
+        if (op.Responses.Len() == 0) { return Fail("missing_responses"); }
+        var responses = wjson.NewObject();
+        var j: int32 = 0;
+        while (j < op.Responses.Len()) {
+            var res = op.Responses.Get(j);
+            if (!ValidStatus(res.Status) || res.Description == "" || (res.SchemaType != "" && !ValidSchema(res.SchemaType))) { return Fail("invalid_response"); }
+            if (wjson.HasKey(responses, res.Status)) { return Fail("duplicate_response"); }
+            var response = wjson.NewObject();
+            wjson.Set(response, "description", wjson.StringVal(res.Description));
+            if (res.SchemaType != "") {
+                var media = wjson.NewObject();
+                wjson.Set(media, "schema", Schema(res.SchemaType));
+                var content = wjson.NewObject();
+                wjson.Set(content, "application/json", media);
+                wjson.Set(response, "content", content);
+            }
+            wjson.Set(responses, res.Status, response);
+            j += 1;
+        }
+        wjson.Set(operation, "responses", responses);
+        wjson.Set(item, method, operation);
+        wjson.Set(paths, op.Path, item);
+        i += 1;
+    }
+    var root = wjson.NewObject();
+    wjson.Set(root, "openapi", wjson.StringVal("3.1.0"));
+    wjson.Set(root, "info", info);
+    wjson.Set(root, "paths", paths);
+    return new GenerationResult { Ok: true, Error: "", Json: wjson.Stringify(root) };
+}
