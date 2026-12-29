@@ -1,5 +1,5 @@
 import "../src/Lib.wang" as oa;
-import wjson;
+import "JsonFixture.wang" as wjson;
 
 @Version("1")
 @Test

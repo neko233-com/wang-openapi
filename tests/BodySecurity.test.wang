@@ -1,5 +1,5 @@
 import "../src/Lib.wang" as oa;
-import wjson;
+import "JsonFixture.wang" as wjson;
 
 @Test
 fn GeneratesGameApiRequestBodyAndAuthorizationMetadata() {
@@ -101,4 +101,43 @@ fn RoleMetadataRequiresNonAnonymousSecurityAlternative() {
     Assert(oa.Generate(doc).Ok);
     op.RequiredRoles.Push("Admin");
     AssertEq(oa.Generate(doc).Error, "invalid_role_metadata");
+}
+
+@Test
+fn LiteralPathPropertyStatusAndSecurityKeysRemainExact() {
+    const doc=oa.NewDocument("Game","1");
+    doc.SecuritySchemes.Push(oa.NewBearerSecurity("Auth.1","JWT","literal"));
+    const path="/v1.0/assets%5B0%5D";
+    const read=oa.NewOperation(path,"GET","Read","read");
+    const response=oa.NewResponse("200","OK","object");
+    response.Properties.Push(oa.NewSchemaProperty("stats.hp[0]","integer",true));
+    response.Properties.Push(oa.NewSchemaProperty("201","string",false));
+    response.Properties.Push(oa.NewSchemaProperty("q\"雪","string",false));
+    read.Responses.Push(response);
+    const auth=oa.NewSecurityRequirement(); auth.Names.Push("Auth.1");
+    read.Security.Push(auth);
+    const update=oa.NewOperation(path,"PUT","Update","update");
+    update.Responses.Push(oa.NewResponse("204","OK",""));
+    doc.Operations.Push(read); doc.Operations.Push(update);
+    const result=oa.Generate(doc);
+    Assert(result.Ok);
+    const parsed=wjson.Parse(result.Json); Assert(parsed.Ok);
+    const paths=wjson.Get(parsed.Root,"paths");
+    AssertEq(wjson.Len(paths),1);
+    const route=wjson.Get(paths,path);
+    Assert(wjson.HasKey(route,"get") && wjson.HasKey(route,"put"));
+    const get=wjson.Get(route,"get");
+    const responses=wjson.Get(get,"responses");
+    Assert(wjson.HasKey(responses,"200"));
+    const props=wjson.Get(wjson.Get(wjson.Get(wjson.Get(wjson.Get(responses,"200"),"content"),"application/json"),"schema"),"properties");
+    AssertEq(wjson.Len(props),3);
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(props,"stats.hp[0]"),"type")),"integer");
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(props,"201"),"type")),"string");
+    AssertEq(wjson.AsString(wjson.Get(wjson.Get(props,"q\"雪"),"type")),"string");
+    const schemes=wjson.Get(wjson.Get(parsed.Root,"components"),"securitySchemes");
+    Assert(wjson.HasKey(schemes,"Auth.1"));
+    Assert(wjson.HasKey(wjson.At(wjson.Get(get,"security"),0),"Auth.1"));
+    AssertEq(oa.Generate(doc).Json,result.Json);
+    response.Properties.Push(oa.NewSchemaProperty("stats.hp[0]","string",false));
+    AssertEq(oa.Generate(doc).Error,"invalid_response_schema");
 }

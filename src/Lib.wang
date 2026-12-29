@@ -1,6 +1,6 @@
 // Scope: deterministic OpenAPI 3.1 document generation, with explicit
 // operation descriptors. No server, routing side effects or schema inference.
-import wjson;
+
 
 pub class Parameter {
     Name: string;
@@ -103,40 +103,49 @@ fn MethodKey(method: string) -> string {
 fn ValidSchema(schema: string) -> bool {
     return schema == "string" || schema == "integer" || schema == "number" || schema == "boolean" || schema == "object" || schema == "array" || schema == "null";
 }
-fn Schema(schemaType: string) -> wjson.JValue {
-    var node = wjson.NewObject();
-    wjson.Set(node, "type", wjson.StringVal(schemaType));
+// Json.Put inserts exact keys; Json.Get is path-oriented and must not
+// interpret a caller-supplied route, property, scheme or response code.
+fn HasLiteral(value: json,key: string) -> bool {
+    const keys=Json.Keys(value);
+    for i in 0..keys.Len() { if (keys.Get(i)==key) { return true; } }
+    return false;
+}
+fn IsNull(value: json) -> bool { return Json.Type(value)=="null"; }
+
+fn Schema(schemaType: string) -> json {
+    var node = Json.Object();
+    Json.Put(node, "type", Json.FromString(schemaType));
     return node;
 }
 // A flat named-property schema. Arbitrary JSON Schema composition is not
 // inferred; malformed descriptor fields return a null sentinel and fail generation.
-fn CompositeSchema(schemaType: string, properties: List<SchemaProperty>) -> wjson.JValue {
+fn CompositeSchema(schemaType: string, properties: List<SchemaProperty>) -> json {
     if (!ValidSchema(schemaType) || properties.Len() > 4096 || (properties.Len() > 0 && schemaType != "object")) {
-        return wjson.Null();
+        return Json.Null();
     }
     var schema = Schema(schemaType);
     if (properties.Len() == 0) { return schema; }
-    var map = wjson.NewObject();
-    var required = wjson.NewArray();
+    var map = Json.Object();
+    var required = Json.Array();
     var i: int32 = 0;
     while (i < properties.Len()) {
         var property = properties.Get(i);
-        if (property.Name == "" || property.Name.Len() > 256 || !ValidSchema(property.SchemaType) || wjson.HasKey(map, property.Name)) {
-            return wjson.Null();
+        if (property.Name == "" || property.Name.Len() > 256 || !ValidSchema(property.SchemaType) || HasLiteral(map, property.Name)) {
+            return Json.Null();
         }
-        wjson.Set(map, property.Name, Schema(property.SchemaType));
-        if (property.Required) { wjson.Push(required, wjson.StringVal(property.Name)); }
+        Json.Put(map, property.Name, Schema(property.SchemaType));
+        if (property.Required) { Json.Push(required, Json.FromString(property.Name)); }
         i += 1;
     }
-    wjson.Set(schema, "properties", map);
-    if (wjson.Len(required) > 0) { wjson.Set(schema, "required", required); }
+    Json.Put(schema, "properties", map);
+    if (Json.Len(required) > 0) { Json.Put(schema, "required", required); }
     return schema;
 }
-fn JsonContent(schema: wjson.JValue) -> wjson.JValue {
-    var media = wjson.NewObject();
-    wjson.Set(media, "schema", schema);
-    var content = wjson.NewObject();
-    wjson.Set(content, "application/json", media);
+fn JsonContent(schema: json) -> json {
+    var media = Json.Object();
+    Json.Put(media, "schema", schema);
+    var content = Json.Object();
+    Json.Put(content, "application/json", media);
     return content;
 }
 fn ValidStatus(status: string) -> bool {
@@ -195,31 +204,31 @@ fn ParsePath(path: string) -> PathInfo {
 pub fn Generate(doc: Document) -> GenerationResult {
     if (doc.Title == "" || doc.Version == "") { return Fail("missing_info"); }
     if (doc.Operations.Len() > 4096) { return Fail("operation_limit"); }
-    var info = wjson.NewObject();
-    wjson.Set(info, "title", wjson.StringVal(doc.Title));
-    wjson.Set(info, "version", wjson.StringVal(doc.Version));
-    var paths = wjson.NewObject();
+    var info = Json.Object();
+    Json.Put(info, "title", Json.FromString(doc.Title));
+    Json.Put(info, "version", Json.FromString(doc.Version));
+    var pathItems: Map<string,json> = Map.New();
     var shapes: Map<string, string> = Map.New();
     var operationIds: Map<string, bool> = Map.New();
     if (doc.SecuritySchemes.Len() > 256) { return Fail("security_scheme_limit"); }
-    var securitySchemes = wjson.NewObject();
+    var securitySchemes = Json.Object();
     var s: int32 = 0;
     while (s < doc.SecuritySchemes.Len()) {
         var scheme = doc.SecuritySchemes.Get(s);
-        if (!ValidName(scheme.Name) || wjson.HasKey(securitySchemes, scheme.Name)) { return Fail("invalid_or_duplicate_security_scheme_name"); }
-        var entry = wjson.NewObject();
+        if (!ValidName(scheme.Name) || HasLiteral(securitySchemes, scheme.Name)) { return Fail("invalid_or_duplicate_security_scheme_name"); }
+        var entry = Json.Object();
         if (scheme.Kind == "bearer") {
-            wjson.Set(entry, "type", wjson.StringVal("http"));
-            wjson.Set(entry, "scheme", wjson.StringVal("bearer"));
-            if (scheme.BearerFormat != "") { wjson.Set(entry, "bearerFormat", wjson.StringVal(scheme.BearerFormat)); }
+            Json.Put(entry, "type", Json.FromString("http"));
+            Json.Put(entry, "scheme", Json.FromString("bearer"));
+            if (scheme.BearerFormat != "") { Json.Put(entry, "bearerFormat", Json.FromString(scheme.BearerFormat)); }
         } else if (scheme.Kind == "apiKey") {
             if (!ValidName(scheme.ParameterName) || (scheme.Location != "header" && scheme.Location != "query" && scheme.Location != "cookie")) { return Fail("invalid_security_scheme"); }
-            wjson.Set(entry, "type", wjson.StringVal("apiKey"));
-            wjson.Set(entry, "name", wjson.StringVal(scheme.ParameterName));
-            wjson.Set(entry, "in", wjson.StringVal(scheme.Location));
+            Json.Put(entry, "type", Json.FromString("apiKey"));
+            Json.Put(entry, "name", Json.FromString(scheme.ParameterName));
+            Json.Put(entry, "in", Json.FromString(scheme.Location));
         } else { return Fail("invalid_security_scheme"); }
-        if (scheme.Description != "") { wjson.Set(entry, "description", wjson.StringVal(scheme.Description)); }
-        wjson.Set(securitySchemes, scheme.Name, entry);
+        if (scheme.Description != "") { Json.Put(entry, "description", Json.FromString(scheme.Description)); }
+        Json.Put(securitySchemes, scheme.Name, entry);
         s += 1;
     }
     var i: int32 = 0;
@@ -233,15 +242,15 @@ pub fn Generate(doc: Document) -> GenerationResult {
         shapes.Set(shape, op.Path);
         var method = MethodKey(op.Method);
         if (method == "") { return Fail("invalid_method"); }
-        var item = wjson.NewObject();
-        if (wjson.HasKey(paths, op.Path)) { item = wjson.Get(paths, op.Path); }
-        if (wjson.HasKey(item, method)) { return Fail("duplicate_operation"); }
+        var item = Json.Object();
+        if (pathItems.Has(op.Path)) { item = pathItems.Get(op.Path); }
+        if (HasLiteral(item, method)) { return Fail("duplicate_operation"); }
         if (op.OperationId == "" || operationIds.Has(op.OperationId)) { return Fail("missing_or_duplicate_operation_id"); }
         operationIds.Set(op.OperationId, true);
-        var operation = wjson.NewObject();
-        wjson.Set(operation, "operationId", wjson.StringVal(op.OperationId));
-        if (op.Summary != "") { wjson.Set(operation, "summary", wjson.StringVal(op.Summary)); }
-        var parameters = wjson.NewArray();
+        var operation = Json.Object();
+        Json.Put(operation, "operationId", Json.FromString(op.OperationId));
+        if (op.Summary != "") { Json.Put(operation, "summary", Json.FromString(op.Summary)); }
+        var parameters = Json.Array();
         var seen: Map<string, bool> = Map.New();
         var pathNames: List<string> = List.New();
         var p: int32 = 0;
@@ -256,47 +265,47 @@ pub fn Generate(doc: Document) -> GenerationResult {
                 if (!param.Required || !HasName(names, param.Name)) { return Fail("invalid_path_parameter"); }
                 pathNames.Push(param.Name);
             }
-            var value = wjson.NewObject();
-            wjson.Set(value, "name", wjson.StringVal(param.Name));
-            wjson.Set(value, "in", wjson.StringVal(param.Location));
-            wjson.Set(value, "required", wjson.BoolVal(param.Required));
-            wjson.Set(value, "schema", Schema(param.SchemaType));
-            wjson.Push(parameters, value);
+            var value = Json.Object();
+            Json.Put(value, "name", Json.FromString(param.Name));
+            Json.Put(value, "in", Json.FromString(param.Location));
+            Json.Put(value, "required", Json.FromBool(param.Required));
+            Json.Put(value, "schema", Schema(param.SchemaType));
+            Json.Push(parameters, value);
             p += 1;
         }
         if (names.Len() != pathNames.Len()) { return Fail("missing_path_parameter"); }
-        if (op.Parameters.Len() != 0) { wjson.Set(operation, "parameters", parameters); }
+        if (op.Parameters.Len() != 0) { Json.Put(operation, "parameters", parameters); }
         if (op.RequestBodies.Len() > 1) { return Fail("duplicate_request_body"); }
         if (op.RequestBodies.Len() == 1) {
             var request = op.RequestBodies.Get(0);
             if (method == "get" || method == "head" || method == "trace") { return Fail("unsupported_request_body_method"); }
             var requestSchema = CompositeSchema(request.SchemaType, request.Properties);
-            if (wjson.IsNull(requestSchema)) { return Fail("invalid_request_schema"); }
-            var requestBody = wjson.NewObject();
-            wjson.Set(requestBody, "required", wjson.BoolVal(request.Required));
-            wjson.Set(requestBody, "content", JsonContent(requestSchema));
-            wjson.Set(operation, "requestBody", requestBody);
+            if (IsNull(requestSchema)) { return Fail("invalid_request_schema"); }
+            var requestBody = Json.Object();
+            Json.Put(requestBody, "required", Json.FromBool(request.Required));
+            Json.Put(requestBody, "content", JsonContent(requestSchema));
+            Json.Put(operation, "requestBody", requestBody);
         }
         if (op.Security.Len() > 256) { return Fail("security_requirement_limit"); }
         if (op.Security.Len() > 0) {
-            var security = wjson.NewArray();
+            var security = Json.Array();
             var a: int32 = 0;
             while (a < op.Security.Len()) {
                 var requirement = op.Security.Get(a);
                 if (requirement.Names.Len() > 256) { return Fail("security_requirement_limit"); }
-                var alternative = wjson.NewObject();
+                var alternative = Json.Object();
                 var n: int32 = 0;
                 while (n < requirement.Names.Len()) {
                     var name = requirement.Names.Get(n);
-                    if (!wjson.HasKey(securitySchemes, name)) { return Fail("unknown_security_scheme"); }
-                    if (wjson.HasKey(alternative, name)) { return Fail("duplicate_security_requirement"); }
-                    wjson.Set(alternative, name, wjson.NewArray());
+                    if (!HasLiteral(securitySchemes, name)) { return Fail("unknown_security_scheme"); }
+                    if (HasLiteral(alternative, name)) { return Fail("duplicate_security_requirement"); }
+                    Json.Put(alternative, name, Json.Array());
                     n += 1;
                 }
-                wjson.Push(security, alternative);
+                Json.Push(security, alternative);
                 a += 1;
             }
-            wjson.Set(operation, "security", security);
+            Json.Put(operation, "security", security);
         }
         // A vendor extension for documentation and future tooling, never
         // runtime authorization. Role-required operations may not describe
@@ -308,48 +317,51 @@ pub fn Generate(doc: Document) -> GenerationResult {
                 if (op.Security.Get(a).Names.Len() == 0) { return Fail("anonymous_role_requirement"); }
                 a += 1;
             }
-            var roles = wjson.NewArray();
+            var roles = Json.Array();
             var seenRoles: Map<string, bool> = Map.New();
             var r: int32 = 0;
             while (r < op.RequiredRoles.Len()) {
                 var role = op.RequiredRoles.Get(r);
                 if (!ValidName(role) || seenRoles.Has(role)) { return Fail("invalid_role_metadata"); }
                 seenRoles.Set(role, true);
-                wjson.Push(roles, wjson.StringVal(role));
+                Json.Push(roles, Json.FromString(role));
                 r += 1;
             }
-            wjson.Set(operation, "x-required-roles", roles);
+            Json.Put(operation, "x-required-roles", roles);
         }
         if (op.Responses.Len() == 0) { return Fail("missing_responses"); }
-        var responses = wjson.NewObject();
+        var responses = Json.Object();
         var j: int32 = 0;
         while (j < op.Responses.Len()) {
             var res = op.Responses.Get(j);
             if (!ValidStatus(res.Status) || res.Description == "" || (res.SchemaType != "" && !ValidSchema(res.SchemaType))) { return Fail("invalid_response"); }
-            if (wjson.HasKey(responses, res.Status)) { return Fail("duplicate_response"); }
-            var response = wjson.NewObject();
-            wjson.Set(response, "description", wjson.StringVal(res.Description));
+            if (HasLiteral(responses, res.Status)) { return Fail("duplicate_response"); }
+            var response = Json.Object();
+            Json.Put(response, "description", Json.FromString(res.Description));
             if (res.SchemaType != "") {
                 var responseSchema = CompositeSchema(res.SchemaType, res.Properties);
-                if (wjson.IsNull(responseSchema)) { return Fail("invalid_response_schema"); }
-                wjson.Set(response, "content", JsonContent(responseSchema));
+                if (IsNull(responseSchema)) { return Fail("invalid_response_schema"); }
+                Json.Put(response, "content", JsonContent(responseSchema));
             } else if (res.Properties.Len() != 0) { return Fail("invalid_response_schema"); }
-            wjson.Set(responses, res.Status, response);
+            Json.Put(responses, res.Status, response);
             j += 1;
         }
-        wjson.Set(operation, "responses", responses);
-        wjson.Set(item, method, operation);
-        wjson.Set(paths, op.Path, item);
+        Json.Put(operation, "responses", responses);
+        Json.Put(item, method, operation);
+        pathItems.Set(op.Path,item);
         i += 1;
     }
-    var root = wjson.NewObject();
-    wjson.Set(root, "openapi", wjson.StringVal("3.1.0"));
-    wjson.Set(root, "info", info);
-    wjson.Set(root, "paths", paths);
+    var paths=Json.Object();
+    const pathKeys=pathItems.Keys();
+    for k in 0..pathKeys.Len() { const key=pathKeys.Get(k); Json.Put(paths,key,pathItems.Get(key)); }
+    var root = Json.Object();
+    Json.Put(root, "openapi", Json.FromString("3.1.0"));
+    Json.Put(root, "info", info);
+    Json.Put(root, "paths", paths);
     if (doc.SecuritySchemes.Len() > 0) {
-        var components = wjson.NewObject();
-        wjson.Set(components, "securitySchemes", securitySchemes);
-        wjson.Set(root, "components", components);
+        var components = Json.Object();
+        Json.Put(components, "securitySchemes", securitySchemes);
+        Json.Put(root, "components", components);
     }
-    return new GenerationResult { Ok: true, Error: "", Json: wjson.Stringify(root) };
+    return new GenerationResult { Ok: true, Error: "", Json: Json.Stringify(root) };
 }

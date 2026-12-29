@@ -26,7 +26,7 @@ fn main() {
 Validation checks required info, methods, duplicate operations and operation IDs,
 template shapes, template parameters, supported parameter locations and schema
 types, required response descriptions and response status keys. Output uses the
-pinned wang-json library and preserves declaration order. Scope is primitive and flat object JSON schemas, explicit operations, JSON request/response content, bearer/API-key authorization metadata. No general schema composition, router adaptation or full OpenAPI validator is claimed. Use complete external validation for production.
+built-in Wang JSON encoder with literal object keys; arrays preserve declaration order, object field ordering follows the deterministic compiler serializer. Scope is primitive and flat object JSON schemas, explicit operations, JSON request/response content, bearer/API-key authorization metadata. No general schema composition, router adaptation or full OpenAPI validator is claimed. Use complete external validation for production.
 
 ## Local development
 
@@ -61,8 +61,12 @@ Roles require a non-anonymous security alternative; this metadata never
 verifies tokens, secrets or roles at runtime. Consumers must implement their
 own authentication and authorization middleware.
 
-Wang 1.0.9 macOS arm64 focused VM/native: 9/9 each.
-The generator's own strict path-parser borrow-write diagnostic is resolved;
-`wang check` still reports six pre-existing ownership diagnostics in the
-pinned wang-json v0.1.0 dependency. No strict all-dependency acceptance or
-production authorization enforcement is claimed.
+Current macOS arm64: strict package and both test consumer checks pass.
+The 9 original and 1 new literal-key VM cases plus 10 native cases pass.
+Removed obsolete wang-json v0.1.0 and its lock; no Git dependencies. Paths are
+grouped by exact map keys, all object fields inserted literally (no caller key
+is interpreted as a JSON path), and independent bounded test-side JSONWire
+lookup verifies dotted paths, numeric status/property keys, bracket, quote,
+Unicode and duplicate properties. Byte ordering can differ from the old
+serializer while semantic JSON and determinism are preserved. No full OpenAPI
+validator or production authorization enforcement is claimed.
