@@ -31,3 +31,5 @@ object 类型响应同样支持 `Properties`。GET、HEAD、TRACE 请求体不�
 独立 JSONWire 测试查找验证点号路径、数字状态码/属性、括号、引号、Unicode
 及重复键拒绝；对象字段顺序可以与旧序列化器不同，但保持确定性和 JSON 语义。
 不宣称全依赖严格验收或生产认证授权。
+
+Canonical source uses `OpenApi` code-visible dependency/import alias, exact `src/Lib.wang` entry and unchanged Git distribution identity. Actual CWANG=0 Mac strict retirement19f2689: ownership clean and 10/10 existing synthetic VM tests. No new live endpoint/native/platform/production claim.

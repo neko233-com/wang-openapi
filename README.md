@@ -9,15 +9,15 @@ Declare a pinned dependency in your project manifest, then resolve it with `wang
 Use the published revision reported by GitHub rather than a moving branch.
 
 ```wang
-import openapi;
+import OpenApi;
 
 fn main() {
-    var doc = openapi.NewDocument("Game API", "1.0");
-    var op = openapi.NewOperation(r"/players/{id}", "GET", "ReadPlayer", "Find player");
-    op.Parameters.Push(openapi.NewParameter("id", "path", true, "integer"));
-    op.Responses.Push(openapi.NewResponse("200", "Player", "object"));
+    var doc = OpenApi.NewDocument("Game API", "1.0");
+    var op = OpenApi.NewOperation(r"/players/{id}", "GET", "ReadPlayer", "Find player");
+    op.Parameters.Push(OpenApi.NewParameter("id", "path", true, "integer"));
+    op.Responses.Push(OpenApi.NewResponse("200", "Player", "object"));
     doc.Operations.Push(op);
-    var result = openapi.Generate(doc);
+    var result = OpenApi.Generate(doc);
     Assert(result.Ok);
     Io.Println(result.Json);
 }
@@ -70,3 +70,5 @@ lookup verifies dotted paths, numeric status/property keys, bracket, quote,
 Unicode and duplicate properties. Byte ordering can differ from the old
 serializer while semantic JSON and determinism are preserved. No full OpenAPI
 validator or production authorization enforcement is claimed.
+
+Canonical source uses `OpenApi` code-visible dependency/import alias, exact `src/Lib.wang` entry and unchanged Git distribution identity. Actual CWANG=0 Mac strict retirement19f2689: ownership clean and 10/10 existing synthetic VM tests. No new live endpoint/native/platform/production claim.
